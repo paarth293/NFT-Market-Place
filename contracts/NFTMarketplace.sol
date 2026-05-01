@@ -46,4 +46,90 @@ contract NFTMarketplace is ERC721URIStorage {
     function updateListingPrice(uint256 _listingPrice) public payable onlyOwner{
         listingPrice = _listingPrice;
     }
+
+    function getListingPrice() public view returns(uint256){  //listingPrice is a state variable and to read it we have to give view
+        return listingPrice;
+    }
+
+    //creating the create nft token function
+
+    function createToken(string memory tokenURI, uint256 price) public payable returns(uint256){
+        _tokenIds++;
+        uint256 newItemId = _tokenIds;
+        _mint(msg.sender, newItemId);
+        _setTokenURI(newItemId, tokenURI);
+        
+        createMarketItem(newItemId, price);
+        return newItemId;
+    }
+
+    function createMarketItem(uint256 tokenId, uint256 price) private {
+        require(price > 0, "Price must be greater than 0");
+        require(msg.value == listingPrice, "Price must be equal to the listing Price");
+        idToMarketItem[tokenId] = MarketItem(
+            tokenId,
+            payable(msg.sender),
+            payable(address(this)),
+            price,
+            false
+        );
+        
+        _transfer(msg.sender, address(this), tokenId);
+
+        emit MarketItemCreated(tokenId, msg.sender, address(this), price, false);
+    }
+
+    function reSellToken(uint256 tokenId, uint256 price) public payable {
+        require(idToMarketItem[tokenId].seller == msg.sender, "You are not the seller of this token");
+        require(msg.value == listingPrice, "Price must be equal to the listing price");
+        idToMarketItem[tokenId].sold = false;
+        idToMarketItem[tokenId].seller = payable(msg.sender); 
+        idToMarketItem[tokenId].buyer = payable(address(this));
+        idToMarketItem[tokenId].price = price;
+
+        _itemsSold--;
+
+        _transfer(msg.sender, address(this), tokenId);
+    }
+
+    //create market sale function
+
+    function createMarketSale(uint256 tokenId) public payable {
+        uint256 price = idToMarketItem[tokenId].price;
+        
+        require(msg.value == price, "Price must be equal to the listing price");
+        
+        idToMarketItem[tokenId].seller = payable(msg.sender);
+        idToMarketItem[tokenId].buyer = payable(address(0));
+        idToMarketItem[tokenId].sold = true;
+        idToMarketItem[tokenId].price = 0;
+        
+        _itemsSold++;
+        _transfer(address(this), msg.sender, tokenId);
+        payable(owner).transfer(listingPrice);
+        payable(idToMarketItem[tokenId].seller).transfer(msg.value);
+    }
+
+    //unsold nft
+
+    function fetchMarketItems() public view returns(MarketItem[] memory){
+        uint256 itemCount = _tokenIds;
+        uint256 unsoldItemCount = _tokenIds - _itemsSold;
+        MarketItem[] memory items = new MarketItem[](unsoldItemCount);
+        uint256 currentIndex = 0; 
+
+        for(uint256 i = 1; i <= itemCount; i++){
+            if(idToMarketItem[i].buyer == address(this)) {
+                uint256 currentId = i;
+
+                MarketItem storage currentItem = idToMarketItem[currentId];
+                items[currentIndex] = currentItem; 
+                currentIndex++;
+            }
+        }
+        return items;
+    }
+
+    
+    
 }
